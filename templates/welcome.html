@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Главная{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-center align-items-center vh-100">
+    <div class="card text-center p-5 shadow-lg" style="max-width: 500px;">
+        <h1 class="text-primary">Мессенджер</h1>
+        <p class="text-muted">Общайтесь с друзьями в реальном времени</p>
+        <p class="small text-secondary">У каждого пользователя есть уникальный ID</p>
+        <div class="mt-4">
+            <a href="/login" class="btn btn-primary me-2">Войти</a>
+            <a href="/register" class="btn btn-success">Регистрация</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Чаты{% endblock %}
+{% block content %}
+<div class="app">
+    <div class="chat-area">
+        <div class="chat-placeholder">
+            <h3>Мессенджер</h3>
+            <p>Выберите чат из списка справа</p>
+            <p style="font-size: 12px;">Найдите пользователей через поиск</p>
+        </div>
+    </div>
+    <div class="sidebar">
+        <div class="user-info">
+            <div class="avatar">
+                <img src="/avatars/{{ current_user.avatar }}" onerror="this.src='/avatars/XXX.png'">
+            </div>
+            <h4>{{ current_user.username }}</h4>
+            <div class="user-id">ID: {{ current_user.entity_id }}</div>
+            <div style="margin-top: 10px;">
+                <a href="/profile" style="background: rgba(255,255,255,0.2); padding: 5px 12px; border-radius: 20px; text-decoration: none; color: white; font-size: 12px;">Редактировать профиль</a>
+            </div>
+        </div>
+        <div class="nav-buttons">
+            <a href="/" class="nav-btn active">Чаты</a>
+            <a href="/search" class="nav-btn">Поиск</a>
+        </div>
+        <div class="section-header">
+            <span>Мои чаты</span>
+        </div>
+        <div class="chats-list" id="chatsList">
+            {% for chat in chats %}
+            <a href="/chat/{{ chat.user.entity_id }}" class="chat-item">
+                <div class="chat-avatar">
+                    <img src="/avatars/{{ chat.user.avatar }}" onerror="this.src='/avatars/XXX.png'">
+                </div>
+                <div class="chat-info">
+                    <div class="chat-name">{{ chat.user.username }}</div>
+                    <div class="chat-last">{{ chat.last_message.content[:40] if chat.last_message else 'Нет сообщений' }}</div>
+                </div>
+                <div class="chat-time">{{ chat.last_message.created_date.strftime('%H:%M') if chat.last_message else '' }}</div>
+                {% if chat.unread > 0 %}
+                <div class="unread-badge">{{ chat.unread }}</div>
+                {% endif %}
+            </a>
+            {% else %}
+            <div class="empty-chats">Нет чатов. Начните диалог через поиск!</div>
+            {% endfor %}
+        </div>
+        <a href="/logout" class="logout-btn">Выйти</a>
+    </div>
+</div>
+<script>
+    function updateChats() {
+        fetch('/get_chats')
+            .then(response => response.json())
+            .then(chats => {
+                const container = document.getElementById('chatsList');
+                if (chats.length === 0) {
+                    container.innerHTML = '<div class="empty-chats">Нет чатов. Начните диалог через поиск!</div>';
+                    return;
+                }
+                container.innerHTML = chats.map(chat => `
+                    <a href="/chat/${chat.user_id}" class="chat-item">
+                        <div class="chat-avatar"><img src="/avatars/${chat.avatar}" onerror="this.src='/avatars/XXX.png'"></div>
+                        <div class="chat-info">
+                            <div class="chat-name">${escapeHtml(chat.username)}</div>
+                            <div class="chat-last">${escapeHtml(chat.last_message)}</div>
+                        </div>
+                        <div class="chat-time">${chat.last_time}</div>
+                        ${chat.unread > 0 ? `<div class="unread-badge">${chat.unread}</div>` : ''}
+                    </a>
+                `).join('');
+            });
+    }
+
+    function escapeHtml(text) { const div = document.createElement('div'); div.textContent = text; return div.innerHTML; }
+    setInterval(updateChats, 3000);
+</script>
+{% endblock %}

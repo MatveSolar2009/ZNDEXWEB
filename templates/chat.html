@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+{% block title %}Чат с {{ other_user.username }}{% endblock %}
+{% block content %}
+<div class="app">
+    <div class="chat-area">
+        <div class="chat-header">
+            <a href="/" class="back-btn">Назад</a>
+            <div class="chat-avatar"><img src="/avatars/{{ other_user.avatar }}" onerror="this.src='/avatars/XXX.png'"></div>
+            <div><h4>{{ other_user.username }}</h4><div style="font-size: 10px; opacity: 0.8;">ID: {{ other_user.entity_id }}</div></div>
+        </div>
+        <div class="chat-messages" id="chatMessages" oncontextmenu="showContextMenu(event)">
+            {% for msg in messages %}
+            <div class="message message-{{ 'mine' if msg.sender_id == current_user.id else 'other' }}" data-id="{{ msg.id }}" data-content="{{ msg.content }}" data-sender="{{ msg.sender_id }}">
+                <div class="message-bubble">
+                    {% if msg.forwarded_from_id %}
+                    <div class="forward-preview">Переслано от {{ msg.forwarded_from }}</div>
+                    {% endif %}
+                    {% if msg.reply_to_id %}
+                    <div class="reply-preview">Ответ: {{ msg.reply_to.content }}</div>
+                    {% endif %}
+                    {{ msg.content }}
+                    <div class="message-time">{{ msg.created_date.strftime('%H:%M') }}{% if msg.edited_date %} (ред.){% endif %}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="reply-bar" id="replyBar">
+            <span class="reply-text" id="replyText"></span>
+            <button class="cancel-reply" onclick="cancelReply()">X</button>
+        </div>
+        <div class="chat-input">
+            <input type="text" id="messageInput" placeholder="Введите сообщение..." autocomplete="off">
+            <button id="sendBtn">Отправить</button>
+        </div>
+    </div>
+    <div class="sidebar">
+        <div class="user-info">
+            <div class="avatar"><img src="/avatars/{{ current_user.avatar }}" onerror="this.src='/avatars/XXX.png'"></div>
+            <h4>{{ current_user.username }}</h4>
+            <div class="user-id">ID: {{ current_user.entity_id }}</div>
+            <div style="margin-top: 10px;">
+                <a href="/profile" style="background: rgba(255,255,255,0.2); padding: 5px 12px; border-radius: 20px; text-decoration: none; color: white; font-size: 12px;">Редактировать профиль</a>
+            </div>
+        </div>
+        <div class="nav-buttons">
+            <a href="/" class="nav-btn">Чаты</a>
+            <a href="/search" class="nav-btn">Поиск</a>
+        </div>
+        <div class="section-header">Список чатов</div>
+        <div class="chats-list" id="chatsList">
+            {% for user in all_users %}
+            <a href="/chat/{{ user.user_id }}" class="chat-item">
+                <div class="chat-avatar-small"><img src="/avatars/{{ user.avatar }}" onerror="this.src='/avatars/XXX.png'"></div>
+                <div class="chat-info-small">
+                    <div class="chat-name-small">{{ user.username }}</div>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        <a href="/logout" class="logout-btn">Выйти</a>
+    </div>
+</div>
+
+<div class="edit-modal" id="editModal">
+    <div class="edit-modal-content">
+        <h4>Редактировать</h4>
+        <input type="text" id="editInput">
+        <button onclick="saveEdit()">Сохранить</button>
+        <button onclick="closeEditModal()">Отмена</button>
+    </div>
+</div>
+
+<div class="forward-modal" id="forwardModal">
+    <div class="forward-modal-content">
+        <h4>Переслать в чат</h4>
+        <div id="forwardChatsList"></div>
+        <button onclick="closeForwardModal()" style="margin-top: 15px; width: 100%;">Отмена</button>
+    </div>
+</div>
+
+<div class="context-menu" id="contextMenu">
+    <div class="context-menu-item" id="ctxReply">Ответить</div>
+    <div class="context-menu-item" id="ctxForward">Переслать</div>
+    <div class="context-menu-item" id="ctxEdit" style="display: none;">Редактировать</div>
+    <div class="context-menu-item" id="ctxDelete" style="display: none;">Удалить</div>
+</div>
+
+<script>
+    let currentReplyTo = null;
+    let currentForwardMsgId = null;
+    let currentEditId = null;
+    let currentContextMsgId = null;
+    let currentContextMsgSender = null;
+    const otherEntityId = '{{ other_user.entity_id }}';
+
+    function scrollToBottom() { const msgs = document.getElementById('chatMessages'); msgs.scrollTop = msgs.scrollHeight; }
+    scrollToBottom();
+
+    function showContextMenu(e) {
+        e.preventDefault();
+        let target = e.target;
+        while (target && !target.classList || !target.classList.contains('message')) {
+            target = target.parentElement;
+            if (!target) break;
+        }
+        if (!target) return;
+
+        const msgId = parseInt(target.dataset.id);
+        const msgSender = parseInt(target.dataset.sender);
+        const menu = document.getElementById('contextMenu');
+        const ctxEdit = document.getElementById('ctxEdit');
+        const ctxDelete = document.getElementById('ctxDelete');
+
+        currentContextMsgId = msgId;
+        currentContextMsgSender = msgSender;
+
+        if (msgSender === {{ current_user.id }}) {
+            ctxEdit.style.display = 'block';
+            ctxDelete.style.display = 'block';
+        } else {
+            ctxEdit.style.display = 'none';
+            ctxDelete.style.display = 'none';
+        }
+
+        menu.style.display = 'block';
+        menu.style.left = e.pageX + 'px';
+        menu.style.top = e.pageY + 'px';
+
+        document.getElementById('ctxReply').onclick = () => { replyToMessage(currentContextMsgId); menu.style.display = 'none'; };
+        document.getElementById('ctxForward').onclick = () => { openForwardModal(currentContextMsgId); menu.style.display = 'none'; };
+        document.getElementById('ctxEdit').onclick = () => { editMessage(currentContextMsgId); menu.style.display = 'none'; };
+        document.getElementById('ctxDelete').onclick = () => { deleteMessage(currentContextMsgId); menu.style.display = 'none'; };
+    }
+
+    document.addEventListener('click', () => { document.getElementById('contextMenu').style.display = 'none'; });
+
+    function replyToMessage(msgId) {
+        currentReplyTo = msgId;
+        document.getElementById('replyText').innerHTML = 'Ответ на сообщение #' + msgId;
+        document.getElementById('replyBar').style.display = 'flex';
+        document.getElementById('messageInput').focus();
+    }
+
+    function openForwardModal(msgId) {
+        currentForwardMsgId = msgId;
+        fetch('/get_chats_list')
+            .then(response => response.json())
+            .then(chats => {
+                const container = document.getElementById('forwardChatsList');
+                const filtered = chats.filter(chat => chat.user_id !== otherEntityId);
+                if (filtered.length === 0) {
+                    container.innerHTML = '<div style="text-align:center;padding:20px;color:#999;">Нет других чатов</div>';
+                } else {
+                    container.innerHTML = filtered.map(chat => `
+                        <div class="forward-chat-item" onclick="forwardToChat(${msgId}, '${chat.user_id}')">
+                            <div class="forward-avatar"><img src="/avatars/${chat.avatar}" onerror="this.src='/avatars/XXX.png'"></div>
+                            <div style="flex:1;"><strong>${escapeHtml(chat.username)}</strong><br><span style="font-size: 10px; color: #999;">ID: ${chat.user_id}</span></div>
+                        </div>
+                    `).join('');
+                }
+                document.getElementById('forwardModal').style.display = 'flex';
+            });
+    }
+
+    function forwardToChat(msgId, targetUserId) {
+        fetch('/forward_to_chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'message_id=' + msgId + '&target_user_id=' + targetUserId
+        }).then(response => response.json()).then(data => {
+            if (data.success) {
+                alert('Сообщение переслано');
+                document.getElementById('forwardModal').style.display = 'none';
+            }
+        });
+    }
+
+    function closeForwardModal() { document.getElementById('forwardModal').style.display = 'none'; }
+
+    function cancelReply() {
+        currentReplyTo = null;
+        document.getElementById('replyBar').style.display = 'none';
+        document.getElementById('replyText').innerHTML = '';
+    }
+
+    function sendMessage() {
+        const message = document.getElementById('messageInput').value.trim();
+        if (!message) return;
+
+        let body = 'receiver_entity_id=' + encodeURIComponent(otherEntityId) + '&message=' + encodeURIComponent(message);
+        if (currentReplyTo) body += '&reply_to_id=' + currentReplyTo;
+
+        fetch('/send_message', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body
+        }).then(response => response.json()).then(data => {
+            if (data.success) {
+                document.getElementById('messageInput').value = '';
+                cancelReply();
+                loadMessages();
+            }
+        });
+    }
+
+    function editMessage(msgId) {
+        currentEditId = msgId;
+        const msgDiv = document.querySelector(`.message[data-id="${msgId}"] .message-bubble`);
+        let content = msgDiv.cloneNode(true);
+        while(content.children.length > 0) content.removeChild(content.lastChild);
+        document.getElementById('editInput').value = content.textContent.trim();
+        document.getElementById('editModal').style.display = 'flex';
+    }
+
+    function saveEdit() {
+        const newContent = document.getElementById('editInput').value.trim();
+        if (!newContent) return;
+
+        fetch('/edit_message', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'message_id=' + currentEditId + '&content=' + encodeURIComponent(newContent)
+        }).then(response => response.json()).then(data => {
+            if (data.success) {
+                closeEditModal();
+                loadMessages();
+            }
+        });
+    }
+
+    function deleteMessage(msgId) {
+        if (confirm('Удалить сообщение?')) {
+            fetch('/delete_message', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'message_id=' + msgId
+            }).then(response => response.json()).then(data => {
+                if (data.success) loadMessages();
+            });
+        }
+    }
+
+    function closeEditModal() { document.getElementById('editModal').style.display = 'none'; }
+
+    function loadMessages() {
+        fetch('/get_messages/' + otherEntityId)
+            .then(response => response.json())
+            .then(messages => {
+                const container = document.getElementById('chatMessages');
+                container.innerHTML = '';
+                messages.forEach(msg => {
+                    const div = document.createElement('div');
+                    div.className = 'message message-' + (msg.is_mine ? 'mine' : 'other');
+                    div.setAttribute('data-id', msg.id);
+                    div.setAttribute('data-sender', msg.sender_id);
+                    let html = '<div class="message-bubble">';
+                    if (msg.forwarded_from) html += '<div class="forward-preview">Переслано от ' + escapeHtml(msg.forwarded_from) + '</div>';
+                    if (msg.reply_to) html += '<div class="reply-preview">Ответ: ' + escapeHtml(msg.reply_to.content) + '</div>';
+                    html += escapeHtml(msg.content) + '<div class="message-time">' + msg.time + (msg.edited ? ' (ред.)' : '') + '</div></div>';
+                    div.innerHTML = html;
+                    container.appendChild(div);
+                });
+                scrollToBottom();
+            });
+    }
+
+    function updateChatsList() {
+        fetch('/get_chats')
+            .then(response => response.json())
+            .then(chats => {
+                const container = document.getElementById('chatsList');
+                if (chats.length === 0) {
+                    container.innerHTML = '<div style="text-align:center;padding:20px;color:#999;">Нет чатов</div>';
+                    return;
+                }
+                container.innerHTML = chats.map(chat => `
+                    <a href="/chat/${chat.user_id}" class="chat-item">
+                        <div class="chat-avatar-small"><img src="/avatars/${chat.avatar}" onerror="this.src='/avatars/XXX.png'"></div>
+                        <div class="chat-info-small">
+                            <div class="chat-name-small">${escapeHtml(chat.username)}</div>
+                        </div>
+                    </a>
+                `).join('');
+            });
+    }
+
+    function escapeHtml(text) { const div = document.createElement('div'); div.textContent = text; return div.innerHTML; }
+
+    document.getElementById('sendBtn').addEventListener('click', sendMessage);
+    document.getElementById('messageInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+    setInterval(loadMessages, 2000);
+    setInterval(updateChatsList, 3000);
+</script>
+{% endblock %}
